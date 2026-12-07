@@ -43,6 +43,8 @@ Every part of the design follows from these four rules.
 4. **Posting is transactional at the application level, not in the database.**
    Posting either fully succeeds or leaves nothing visible except a recorded failure reason. The platform guarantees this itself, so it works on storage that has no multi-record transactions. See [Posting engine](posting-engine.md).
 
+The MVP runs on a single node and uses only open-source software. Every **tenant** owns its apps, and all metadata and data are scoped by `(tenant, app)`. Each app is isolated from every other app in data and in transactions. See [ADR 0002](adr/0002-mvp-scope-tenancy-ids-numbering-period-lock.md) and [ADR 0003](adr/0003-repo-layout-isolation-document-date-metadata-version.md).
+
 ## Key design decisions
 
 | Decision | Why |
@@ -52,12 +54,16 @@ Every part of the design follows from these four rules.
 | A posted document is read-only. To correct it, unpost it, edit it, then post again | No hidden automatic reposting. Every change to registers is an explicit, recorded event |
 | Movement scripts are JavaScript, run on the backend in a sandbox (goja) | Configurators can write logic without recompiling the platform, and scripts are deterministic and safe |
 | One posting lock per app (first version) | Balance checks inside scripts, such as "stock must not go negative", are correct without extra work |
+| Every key and request carries the tenant and app, and every store call takes an explicit `Scope` | Tenants own their apps, and apps stay isolated. Shared data and configuration exchange can be added later without migrating data |
+| Catalogs and documents use UUIDv7 ids, and documents also get a business number | Any node or source can generate ids. Users and auditors see the number, such as `GR-2026-000123` |
+| One lock date per app blocks changes to old periods | It follows accounting practice: closed periods never reopen |
 | Forms are metadata, rendered by one generic renderer | There is no hand-written page for each type |
 
 ## Tech stack (planned)
 
 - **Backend:** Go, with goja for scripts.
 - **Storage:** in-memory (tests and reference), then SQLite, then Postgres.
-- **Frontend:** a single Next.js app with React, MUI (DataGrid, date pickers), TanStack Query and Monaco.
+- **Frontend:** a single Next.js app with React, MUI core plus MUI X community editions only (DataGrid, date pickers), TanStack Query and Monaco.
+- **Open source only** for the MVP. Scale-out (sharding, archiving) is post-MVP: see [ADR 0001](adr/0001-distributed-storage-and-period-archiving.md) (proposed).
 
 Next: [Core concepts](concepts.md).

@@ -11,8 +11,10 @@ Posting writes movements to one or more registers. Storage adapters are **not** 
 A posting record exists for every post or unpost attempt. It is internal and isn't shown to users. Users see the outcome in the [document history](document-lifecycle.md#revisions).
 
 ```
-Posting { id, app, docRef, revision, op: post|unpost, status, registers[], reason, startedAt }
+Posting { id, tenant, app, docRef, revision, op: post|unpost, status, registers[], reason, startedAt }
 ```
+
+Every store call carries an explicit `Scope{Tenant, App}`; a posting never touches another app.
 
 `registers[]` lists every register the posting touches, so cleanup knows where to delete movements.
 
@@ -43,7 +45,7 @@ As a result, **the status change on the posting record is the single commit poin
 
 ## Post
 
-1. Take the [document lock](#locking-and-concurrency) and check that the state is `unposted`.
+1. Take the [document lock](#locking-and-concurrency) and check that the state is `unposted` and the document date is not before the [lock date](document-lifecycle.md#lock-date). Otherwise the request fails with `period_closed`.
 2. Load the latest revision and run the [movement script](movement-scripts.md). This produces movements **in memory** and writes nothing yet.
 3. Validate the movements against register metadata: dimension, fact and type checks.
 4. Create the posting record with status `pending`, listing the registers it will touch.
@@ -62,7 +64,7 @@ If the process stops between steps 6 and 7, the posting is committed but the `po
 
 ## Unpost
 
-1. Take the document lock and check that the state is `posted`.
+1. Take the document lock and check that the state is `posted` and the document date is not before the [lock date](document-lifecycle.md#lock-date). Otherwise the request fails with `period_closed`.
 2. **Commit point:** set the document's active posting to `retiring`. Its movements become invisible immediately.
 3. Append a revision with `event: unposted` and `state: unposted`.
 4. Delete the movements by `postingId` and set the posting to `retired`.
@@ -73,9 +75,10 @@ Unpost never has to restore movements. After step 2 they are invisible whether o
 
 | Lock | Scope | Purpose |
 |---|---|---|
-| **Document lock** | One document | Serializes save, post and unpost on the same document |
+| **Document lock** | One document (keyed by `(tenant, app)`, so apps never contend) | Serializes save, post and unpost on the same document |
 | **Posting lock** | One app (first version) | One posting at a time per app. Balance checks inside scripts, such as "stock must not go negative", are correct with no extra work. |
 
+- Every lock is keyed by `(tenant, app)`, so two apps never contend.
 - Finer-grained locks, per register and dimension key, come later if contention shows up.
 - Locks sit behind a `Locker` interface. The first implementation is **in-process**, which assumes a single backend instance. A **storage-backed lease** implementation will allow several instances later.
 
@@ -93,9 +96,9 @@ Every step is **idempotent**, so recovery can run any number of times, including
 
 ## Ordering and time
 
-- Each movement has a **business timestamp**. By default this is the document's date attribute; the document metadata says which attribute that is. A script may override it per movement.
+- Each movement carries a **`date`** (the business date) and a **`timestamp`**. `date` defaults to the document's fixed `date` attribute; a script may override it per movement. `timestamp` is the `at` of the posting's commit ([ADR 0003](adr/0003-repo-layout-isolation-document-date-metadata-version.md)).
 - Movements are ordered for state and balance calculations by:
-  1. business timestamp,
+  1. `date`,
   2. posting sequence (a counter assigned per app **at commit**),
   3. line number.
 - System times (posting `startedAt`, revision `at`) are kept for audit only. They don't affect calculations.

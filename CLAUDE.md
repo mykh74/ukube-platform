@@ -5,7 +5,7 @@ Metadata-driven business application platform (1C:Enterprise-inspired). Go backe
 **Source of truth:** [docs/design.md](docs/design.md). Developer docs: [docs/README.md](docs/README.md). Progress: [docs/progress.md](docs/progress.md).
 If code and design.md disagree, stop and ask; don't silently pick one. Record decisions with the `design-decision` skill.
 
-## Repository layout (proposed; open question #1 not yet decided)
+## Repository layout (decided by ADR 0003)
 
 ```
 backend/                     Go module
@@ -20,7 +20,7 @@ backend/                     Go module
   internal/storage/memory/   reference adapter
   internal/storage/sqlite/   first persistent adapter
   internal/storage/conformance/  shared adapter test suite
-  internal/api/v2/           REST handlers under /v2/apps/{app}
+  internal/api/v2/           REST handlers under /v2/tenants/{tenant}/apps/{app}
 frontend/                    Next.js: /config/... and /run/...
 examples/store/              example app (Product, Warehouse, GoodsReceipt, InventoryBalance)
 docs/                        design + developer docs + ADRs (docs/adr/)
@@ -50,6 +50,10 @@ cd frontend && npm run lint && npx tsc --noEmit && npm test
 7. Movement scripts run only on the backend, in goja: no I/O, no clock, no randomness, time + memory limits. Never compute movements in the frontend.
 8. App is request-scoped context. No globals (the prototype's `AppName` is banned). No panics for control flow.
 9. No secrets in code. Config via env/files excluded from git.
+10. Every key starts with `(tenant, app)`. Tenants own their apps. Catalog, document and posting ids are UUIDv7.
+11. Documents dated before the app's lock date can't be created, saved, posted or unposted (`period_closed`). The lock date only moves forward.
+12. MVP = single node, simplest logic (ADR 0002). Don't build ADR 0001 (distributed) features unless asked.
+13. Open source only: no paid products or paid tiers (MUI X community editions only).
 
 ## MCP servers (.mcp.json)
 

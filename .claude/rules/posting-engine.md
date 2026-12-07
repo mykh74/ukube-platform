@@ -9,10 +9,10 @@ paths:
 
 The step order is part of the contract. Do not reorder, merge or skip steps.
 
-**Post:** lock doc, check `unposted` → load latest revision, run script (memory only) → validate against register metadata → create posting `pending` with `registers[]` → write movements tagged `postingId` → **set `committed` (commit point)** → append revision `posted`.
+**Post:** lock doc, check `unposted` and date ≥ lock date → load latest revision, run script (memory only) → validate against register metadata → create posting `pending` with `registers[]` → write movements tagged `postingId` → **set `committed` (commit point)** → append revision `posted`.
 On failure in steps 2–5: set `failed`+reason → delete movements by postingId in every listed register → set `rolledBack` → append `post_failed` revision with reason. Document stays `unposted`.
 
-**Unpost:** lock doc, check `posted` → **set active posting `retiring` (commit point)** → append `unposted` revision → delete movements → set `retired`.
+**Unpost:** lock doc, check `posted` and date ≥ lock date → **set active posting `retiring` (commit point)** → append `unposted` revision → delete movements → set `retired`.
 
 **Recovery** (startup + periodic, over `PostingLog.Unfinished()`):
 - `pending`/`failed` → delete movements, `rolledBack`, append `post_failed` reason `"interrupted"` if missing.

@@ -1,14 +1,14 @@
 # 0001. Distributed storage, tenant sharding and period archiving
 
-- Status: **proposed**
-- Date: 2026-12-03
+- Status: **proposed**. This is the post-MVP target architecture; the MVP is defined by [ADR 0002](0002-mvp-scope-tenancy-ids-numbering-period-lock.md).
+- Date: 2026-12-03 (revised the same day for ADR 0002: open source only, UUIDv7 ids, lock date, tenants owning apps)
 - Affects: design.md §2, §4, §5, §6; open questions #3, #4, #5, #8
 
 ## Context
 
 Requirements from the product owner:
 
-1. **Many tenants.** Each tenant runs one or more apps.
+1. **Many tenants.** Each tenant owns one or more apps with its own configuration. Shared public data spaces and configuration packages come later (ADR 0002 §3).
 2. **One tenant may outgrow a node** (case B). Its data must be sharded horizontally across nodes.
 3. **Two kinds of growth:**
    - **Catalogs** grow in size; a large catalog may not fit on one node. Catalogs are not time-bound.
@@ -61,15 +61,15 @@ The goal is that **most postings touch exactly one cell**. Then the cross-node p
 | Small catalogs | **Replicated** to every cell of the tenant (reference tables) | Local `ctx.catalog` and joins |
 | Large catalogs | hash(id) → bucket; marked `sharded` in metadata | Size; catalogs aren't time-bound, so archiving doesn't help them |
 
-Ids encode their bucket (e.g. `<bucket>-<ulid>`), so routing a lookup needs no directory search.
+Ids are UUIDv7 (ADR 0002), so they can't encode a bucket. Data bucketed by hash(id) routes directly. Documents bucketed by `shardBy` need a small **id index** (`id → bucket`), stored in the bucket of hash(id) and written by conditional create before the document itself.
 
 ### 3. Time: open periods, closing, snapshots, archive
 
-- Every tenant has a **period calendar** (e.g. monthly) and a **cutoff date**: periods before the cutoff are closed. This resolves open question #5.
+- Closing uses the forward-only **lock date** from ADR 0002 §6. Snapshot and totals granularity is per register (`granularity`, ADR 0002 §7). Archiving works on whole periods behind the lock date, typically closed fiscal years.
 - Inside a cell, documents, revisions and movements are **partitioned by period** (Postgres native partitioning). Archiving a period is a partition detach, not a mass delete.
 - **Period close** (per tenant, run by the period manager):
   1. Take the period lock. Wait until no posting with a date in the period is in flight; block new posts and unposts dated before the cutoff.
-  2. Compute **snapshots** at the cutoff, per bucket:
+  2. Compute **snapshots** at the archive cutoff, which is always at or before the lock date, per bucket:
      - `balance` registers: balance per dimension set.
      - `state` registers: latest state per dimension set.
      - `accumulator` registers: no carry-over needed.
@@ -82,7 +82,7 @@ Ids encode their bucket (e.g. `<bucket>-<ulid>`), so routing a lookup needs no d
   - T before the operational window → OLAP (read-only, slower).
   - Document and history reads of archived periods → OLAP.
   - Movement scripts can only post into open periods, so `ctx.*` never needs OLAP.
-- **Corrections to closed periods** are adjustment documents in the open period (accounting practice). **Reopening** is an explicit admin operation that re-hydrates a period from the archive. It is rare and audited.
+- **Corrections to closed periods** are adjusting documents in an open period (accounting practice). Closed periods are **never reopened** (ADR 0002 §6), so archived data is read-only for good.
 
 ### 4. Posting across cells (the rare path)
 
@@ -132,30 +132,31 @@ Keep the application-level protocol from design.md §6 and extend it Percolator-
 
 ### 8. Document numbering
 
-A **number allocator** in the control plane hands out ranges per `(tenant, type, period)` to routers. Numbering is gap-tolerant unless strict sequences are required (to be decided). Resolves open question #4.
+Numbering rules are set by ADR 0002 §5: per `(tenant, app, type, year)`, assigned on first save. At scale, a **number allocator** in the control plane hands out ranges to routers. Ranges can leave gaps, so the future gapless series ("assign on post") allocate one number at a time.
 
 ## Alternatives considered
 
 | Option | Pros | Cons |
 |---|---|---|
 | **A. Own federation over small Postgres cells** (this proposal) | Per-tenant isolation and placement control; cheap small DBs; time-partitioning fits naturally; reuses the Postgres adapter; domain-aware sharding keeps most postings on one cell | We own cross-node correctness, rebalancing, consistent backups. The biggest engineering risk in the project |
-| **B. YugabyteDB / CockroachDB** for operational data + our own period archiving | Distributed transactions, rebalancing, HA for free; much less code | Less control over placement (tablespaces and geo-partitioning help); cost; one large cluster instead of many small DBs; generic transactions are slower than domain-aware single-cell postings |
+| **B. YugabyteDB** (Apache 2.0) for operational data + our own period archiving. CockroachDB is excluded because it is not open source (ADR 0002 §2). | Distributed transactions, rebalancing, HA for free; much less code | Less control over placement (tablespaces and geo-partitioning help); cost; one large cluster instead of many small DBs; generic transactions are slower than domain-aware single-cell postings |
 | **C. Citus** (schema- or row-based sharding) + our period archiving | Postgres extension; tenant sharding built in; reference tables | Case B inside one tenant is weaker; cross-shard transactions use 2PC with coordinator limits; AGPL |
 
 **Recommendation:** go with **A**, but stage it so the risky parts come last. Keep the `distributed` adapter's interface such that **B can be swapped in** if federation proves too costly: the conformance suite is the referee.
 
 ## Consequences
 
-**Changes to the design, made before milestone 1, so they are cheap:**
-- `tenant` in every key; `DocRef` and `MovementQuery` carry tenant.
-- Register and document metadata get `shardBy`; catalog metadata gets `sharded`.
-- Registers get **snapshots and totals**; balance = snapshot + delta.
-- Period calendar and cutoff; closed-period checks in post and unpost.
-- `Locker` gets lock keys, leases and **fencing tokens**; the per-app mutex becomes the in-memory implementation of fine-grained locks.
-- The posting record lists participants `(register, bucket)` and carries a fence.
-- Posting order uses an HLC timestamp instead of a per-app counter.
-- The script context records the read set (keys + versions).
-- Ids embed the bucket.
+**Already adopted in the MVP by ADR 0002:** tenant in every key, UUIDv7 ids, references with an optional `space`, the lock date, document numbering.
+
+**Deferred to post-MVP, to keep the MVP simple:**
+- `shardBy` and `sharded` metadata;
+- stored totals and snapshots;
+- HLC ordering;
+- the fenced, fine-grained `Locker`;
+- read-set validation in the script context;
+- posting participants `(register, bucket)`.
+
+Each of these is an additive change to metadata or interfaces.
 
 **New components:** directory, router (distributed adapter), lock service client, period manager, archiver + OLAP schema, number allocator, search index sync, bucket mover.
 
@@ -175,8 +176,9 @@ Each phase ends with the conformance suite green and the design-reviewer agent r
 
 | Phase | Scope | Exit criteria |
 |---|---|---|
-| **0. Distribution-ready core** (merged into milestones 1–2) | Tenant keys, `shardBy`, periods + cutoff, snapshots + totals, HLC ordering, fenced fine-grained `Locker` (in-memory), OCC read-set validation, participants in the posting record, bucket-encoded ids | Single-node in-memory engine passes all posting and crash tests with the new model |
-| **1. Postgres cell adapter** (replaces SQLite as first persistent adapter, or follows it) | Period-partitioned tables, totals, `posting_status`, conditional writes with fence | Conformance suite on one Postgres |
+| **MVP** (ADR 0002, milestones 1–7) | Single node; tenant keys, UUIDv7, references with `space`, lock date, numbering | MVP done |
+| **0. Distribution-ready core** | `shardBy`, totals per register granularity, HLC ordering, fenced fine-grained `Locker`, OCC read-set validation, participants in the posting record | Single-node engine passes all posting and crash tests with the new model |
+| **1. Postgres cell adapter** | Period-partitioned tables, totals, `posting_status`, conditional writes with fence | Conformance suite on one Postgres |
 | **2. Period close + archive** | Period manager, snapshot computation, Parquet/Iceberg export, checksum verification, partition detach, time-routed reads, OLAP reads in ClickHouse | Close and reopen a period with zero diff between operational and OLAP totals; crash at every close step |
 | **3. Federation** | Directory + epochs, router, scatter-gather + k-way merge, cross-cell posting with remote status resolution + finalize, etcd locks with fencing | Conformance + fault simulation on 3–5 cells; cross-cell post survives crash or partition at every step |
 | **4. Large catalogs + search** | Sharded catalogs, replicated small catalogs, uniqueness records, CDC to search index | Picker search on a 10M-item catalog under target latency |
@@ -184,10 +186,10 @@ Each phase ends with the conformance suite green and the design-reviewer agent r
 
 ## Open points for the product owner
 
-1. Period granularity: monthly by default? Is it per tenant, or can it differ per register?
-2. Operational window: how many closed periods stay hot before archiving (e.g. current + 2)?
-3. May a closed period be reopened (re-hydrate from the archive), or are corrections always adjustment documents?
-4. Must document numbers be strictly gapless?
-5. Is per-tenant data residency or region pinning needed? It affects placement.
-6. Target scale for sizing phase 3: tenants, movements per day for the largest tenant, catalog size.
-7. Build (A) vs buy (B): what is the team size and timeline for phase 3?
+Answered by ADR 0002: granularity is per register; closed periods never reopen; numbering per type per year, assigned on save.
+
+1. Operational window: how many closed years stay in the operational DBs before archiving?
+2. Is per-tenant data residency or region pinning needed? It affects placement.
+3. Target scale for sizing phase 3: tenants, movements per day for the largest tenant, catalog size.
+4. Own federation (A) vs YugabyteDB (B), both open source: what is the team size and timeline for phase 3?
+5. Placement of shared data spaces: replicate to subscribers' cells like small catalogs, or serve them from a dedicated commons cell?

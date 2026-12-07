@@ -3,8 +3,10 @@
 All routes sit under:
 
 ```
-/v2/apps/{app}
+/v2/tenants/{tenant}/apps/{app}
 ```
+
+`{tenant}` and `{app}` are slugs matching `^[a-z0-9][a-z0-9-]{0,62}$`. Once authentication exists, the tenant in the path must match the caller's identity. Until then, the acting user comes from the `X-User` header (default `"system"`).
 
 `{kind}` is `catalogs` or `documents` for data routes. For metadata routes it is one of `catalog`, `document`, `register`, `journal` or `form`.
 
@@ -15,20 +17,22 @@ All routes sit under:
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/metadata/{kind}/{name}` | Read a definition |
-| `PUT` | `/metadata/{kind}/{name}` | Create or replace a definition |
+| `PUT` | `/metadata/{kind}/{name}` | Create or replace a definition. The body includes `expectedVersion` (absent on create). |
 | `DELETE` | `/metadata/{kind}/{name}` | Delete a definition |
+
+Each definition has a `version`: the server's Unix time in milliseconds at save, strictly increasing per definition. A save whose `expectedVersion` doesn't match fails with `revision_conflict`. The MVP keeps only the latest version.
 
 ## Catalogs and documents
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/{kind}/{type}` | Create a record (revision 1) |
+| `POST` | `/{kind}/{type}` | Create a record (revision 1). The body may include a client-supplied `id` (a UUIDv7). |
 | `PUT` | `/{kind}/{type}/{id}` | Save. The body includes `expectedRevision`. |
 | `GET` | `/{kind}/{type}/{id}` | Read the current (latest) revision |
 | `GET` | `/{kind}/{type}` | List records (the latest revision of each) |
 | `GET` | `/{kind}/{type}/{id}/history` | List all revisions in order |
 
-A save on a posted document fails with `document_posted`. A save whose `expectedRevision` is out of date fails with `revision_conflict`.
+A save on a posted document fails with `document_posted`. A save whose `expectedRevision` is out of date fails with `revision_conflict`. A create with an `id` that already exists fails with `already_exists`. Create, save, post and unpost on a document dated before the lock date fail with `period_closed`.
 
 ## Posting
 
@@ -57,6 +61,15 @@ Only movements from committed postings are returned.
 |---|---|---|
 | `GET` | `/journals/{name}` | List the documents in the journal, with its shared columns |
 
+## Settings
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/settings/lock-date` | Read the app's lock date |
+| `PUT` | `/settings/lock-date` | Set the lock date. It only moves forward. Each change is recorded as `{ lockDate, at, by }`, with `by` from `X-User`. |
+
+The request and response bodies are not specified yet.
+
 ## Errors
 
 Every error uses the same body:
@@ -67,9 +80,11 @@ Every error uses the same body:
 
 | Code | When |
 |---|---|
-| `revision_conflict` | `expectedRevision` is not the latest revision. Reload and retry. |
+| `revision_conflict` | `expectedRevision` is not the latest revision, or a metadata `expectedVersion` doesn't match. Reload and retry. |
 | `document_posted` | Trying to save a posted document. Unpost it first. |
 | `post_failed` | Posting was rejected, for example by `ctx.fail` |
 | `script_error` | The movement script threw an error or could not run |
 | `validation_error` | Input or produced movements don't match the metadata |
+| `period_closed` | The document date is before the lock date |
+| `already_exists` | Create with an `id` that already exists |
 | `forbidden` | Reserved for permissions, such as who may unpost. The API should support it from the start. |

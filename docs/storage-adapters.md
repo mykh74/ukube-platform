@@ -9,11 +9,15 @@ Adapters are **not** required to support multi-record transactions. The [posting
 | # | Capability | Used for |
 |---|---|---|
 | 1 | **Atomic single-record write**: a record is written completely or not at all | Revisions, posting status changes (the commit point) |
-| 2 | **Conditional create**: insert only if the key is absent | Revision N+1 (optimistic concurrency), posting log records |
+| 2 | **Conditional create**: insert only if the key is absent | Revision N+1 (optimistic concurrency), posting log records, number records |
 | 3 | **Delete by key and by tag** | Deleting all movements with a given `postingId` |
 | 4 | **Filtered queries** | Documents by type and fields; movements by register, dimension filters and time range |
 
 Any document database, SQL database, key-value store or plain JSON files can satisfy these.
+
+Every store key starts with `(tenant, app)` ([ADR 0002](adr/0002-mvp-scope-tenancy-ids-numbering-period-lock.md) §3). **Every store call takes an explicit `Scope{Tenant, App}`**, inside its ref or query (`DocRef`, `DocQuery`, `MovementQuery`) or as a parameter. Adapters never read the scope from `context.Context`; `ctx` carries it only from the HTTP layer to the services ([ADR 0003](adr/0003-repo-layout-isolation-document-date-metadata-version.md)). Each app is isolated from every other app.
+
+Document numbers are allocated with the same conditional create: read the highest number record for `(tenant, app, type, year)`, create `max + 1`, and retry on conflict. No new adapter capability is needed.
 
 ## Interfaces
 
@@ -29,19 +33,19 @@ type DocumentStore interface {
 }
 
 type RegisterStore interface {
-    WriteMovements(ctx context.Context, register string, postingID string, rows []Movement) error
-    DeleteMovements(ctx context.Context, register string, postingID string) error
-    QueryMovements(ctx context.Context, q MovementQuery) ([]Movement, error)
+    WriteMovements(ctx context.Context, sc Scope, register string, postingID string, rows []Movement) error
+    DeleteMovements(ctx context.Context, sc Scope, register string, postingID string) error
+    QueryMovements(ctx context.Context, q MovementQuery) ([]Movement, error) // q carries the scope
 }
 
 type PostingLog interface {
-    Create(ctx context.Context, p Posting) error              // conditional create
-    SetStatus(ctx context.Context, id string, s PostingStatus, reason string) error
-    Unfinished(ctx context.Context) ([]Posting, error)        // for crash recovery
-    InvisibleIDs(ctx context.Context) ([]string, error)       // postings whose movements must not be read
+    Create(ctx context.Context, p Posting) error              // conditional create; p carries the scope
+    SetStatus(ctx context.Context, sc Scope, id string, s PostingStatus, reason string) error
+    Unfinished(ctx context.Context, sc Scope) ([]Posting, error)  // for crash recovery
+    InvisibleIDs(ctx context.Context, sc Scope) ([]string, error) // postings whose movements must not be read
 }
 
-type MetadataStore interface { /* CRUD for app metadata, forms and scripts */ }
+type MetadataStore interface { /* CRUD for app metadata, forms and scripts, per Scope; versioned (see Configurator and runtime) */ }
 ```
 
 ### Notes for implementers
