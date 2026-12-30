@@ -2,7 +2,7 @@
 
 uKube is a metadata-driven platform for business applications, inspired by 1C:Enterprise. You describe an application as metadata (catalogs, documents, registers, journals, forms and movement scripts). The platform stores the data, posts documents to registers, and renders the user interface from that metadata.
 
-> **Status:** these pages describe the **target design** from [design.md](design.md) (draft, 2026-11-18; updated 2026-12-06). The design has not been implemented yet. If a page here disagrees with `design.md`, `design.md` is correct; please fix the page.
+> **Status:** these pages describe the **target design** from [design.md](design.md) (draft, 2026-11-18; updated 2026-12-27). The design has not been implemented yet. If a page here disagrees with `design.md`, `design.md` is correct; please fix the page.
 
 ## Where to start
 
@@ -22,7 +22,7 @@ uKube is a metadata-driven platform for business applications, inspired by 1C:En
 ## Decisions
 
 - [ADR 0003](adr/0003-repo-layout-isolation-document-date-metadata-version.md) (accepted): repo layout, per-app isolation, document date and timestamp, metadata version.
-- [ADR 0002](adr/0002-mvp-scope-tenancy-ids-numbering-period-lock.md) (accepted): MVP scope, tenancy, ids, numbering, period lock.
+- [ADR 0002](adr/0002-mvp-scope-tenancy-ids-numbering-period-lock.md) (accepted): MVP scope, tenancy, ids, numbering, period lock, stored totals.
 - [ADR 0001](adr/0001-distributed-storage-and-period-archiving.md) (proposed, post-MVP): distributed storage and period archiving.
 
 ## Suggested reading order

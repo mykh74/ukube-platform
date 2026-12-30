@@ -3,10 +3,12 @@
 All routes sit under:
 
 ```
-/v2/tenants/{tenant}/apps/{app}
+/v2/apps/{app}
 ```
 
-`{tenant}` and `{app}` are slugs matching `^[a-z0-9][a-z0-9-]{0,62}$`. Once authentication exists, the tenant in the path must match the caller's identity. Until then, the acting user comes from the `X-User` header (default `"system"`).
+`{app}` is a slug matching `^[a-z0-9][a-z0-9-]{0,62}$`. Each tenant has its own installation, which may run on its own domain (for example `https://acme.com/v2/apps/store/...`), so the tenant is never part of the path. `v2` separates this API from the prototype's `/v1`.
+
+Until authentication exists, the acting user comes from the `X-User` header (default `"system"`).
 
 `{kind}` is `catalogs` or `documents` for data routes. For metadata routes it is one of `catalog`, `document`, `register`, `journal` or `form`.
 
@@ -53,7 +55,7 @@ See [Document lifecycle](document-lifecycle.md) and [Posting engine](posting-eng
 | `GET` | `/registers/{name}/turnover?from=&to=` | Turnover over a period (`accumulator` registers) |
 | `GET` | `/registers/{name}/movements?...` | Raw movements, filtered |
 
-Only movements from committed postings are returned.
+Only committed postings are included. See [Stored totals](posting-engine.md#stored-totals) for how the values are calculated.
 
 ## Journals
 

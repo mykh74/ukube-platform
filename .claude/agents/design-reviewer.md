@@ -16,11 +16,12 @@ Check, citing file:line for each finding:
 3. **Failure paths:** every error after posting creation leads to failed → delete → rolledBack → `post_failed` revision. No path leaves `pending` without recovery being able to finish it.
 4. **Visibility:** every register read path (balance, state, turnover, movements, `ctx.*` in scripts) excludes `pending|failed|retiring` postings.
 5. **Idempotency:** recovery steps and `DeleteMovements` safe to repeat. No "exists" checks that break on the second run.
-6. **Ordering:** business timestamp → posting sequence (assigned at commit) → line.
-7. **Adapters:** no reliance on multi-record transactions; no adapter-specific code in core; conformance suite used.
-8. **Sandbox:** no clock/random/IO leaks into goja; time + memory limits wired.
-9. **Concurrency:** document lock and per-app posting lock held across the right steps; run `cd backend && go test -race ./internal/posting/... ./internal/lock/...` if available.
-10. **Tests:** crash-at-every-step coverage for post and unpost exists and asserts final state + visibility.
-11. **Globals/panics/map[string]any** in metadata.
+6. **Totals:** updated only after the commit point, idempotent through `lastOp`, equal to a rebuild from movements; unfinished postings are finished before a new one starts.
+7. **Ordering:** movement `timestamp` (= document `date`) → posting sequence (assigned at commit) → line.
+8. **Adapters:** no reliance on multi-record transactions; no adapter-specific code in core; conformance suite used.
+9. **Sandbox:** no clock/random/IO leaks into goja; time + memory limits wired.
+10. **Concurrency:** document lock and per-app posting lock held across the right steps; run `cd backend && go test -race ./internal/posting/... ./internal/lock/...` if available.
+11. **Tests:** crash-at-every-step coverage for post and unpost exists and asserts final state + visibility.
+12. **Globals/panics/map[string]any** in metadata.
 
 Output: a list ordered by severity (`blocker` breaks an invariant, `major` likely bug or missing required test, `minor`). For each: file:line, the invariant, a concrete failing scenario, suggested fix. End with "No blockers" only if true. Do not pad with style nits.

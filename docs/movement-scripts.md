@@ -43,7 +43,7 @@ Each returned object describes one register row:
 | `facts` | Numeric values for the register's facts |
 | `line` | The line number, used as the last ordering key |
 
-Every movement carries a `date` (the business date) and a `timestamp`. `date` defaults to the document's fixed `date` attribute, and a script may override it per movement. `timestamp` is the `at` of the posting's commit; scripts don't set it. Each row may also carry auxiliaries. The exact field names for the date override and auxiliaries are not fixed in the design yet.
+The engine adds the rest. Every movement gets a `timestamp` equal to the document's `date` (date and time), and the document's id, type and number. Scripts can't set or override these. Each row may also carry auxiliaries; the exact field name for them is not fixed in the design yet.
 
 Every row is validated against the register metadata (dimensions, facts, types) before anything is written. A mismatch fails the post with a `validation_error`.
 
@@ -89,12 +89,12 @@ The document stays unposted, and nothing is written to registers.
 The configurator's **dry run** runs the script on a saved document and shows the movements it *would* produce, without writing anything. You can also call it from the API:
 
 ```
-POST /v2/tenants/{tenant}/apps/{app}/documents/{type}/{id}/dry-run
+POST /v2/apps/{app}/documents/{type}/{id}/dry-run
 ```
 
 ## Tips
 
 - Keep scripts pure: compute from `doc` and `ctx`, then return rows.
-- Set `line` so that movements in the same document and date keep a stable order.
+- Set `line` so that movements in the same document keep a stable order.
 - Write failure messages that the end user can act on, such as which item and which warehouse. They appear in the history.
 - You don't need to handle reposting. A posted document is read-only, and correcting it means unpost, edit, then post.

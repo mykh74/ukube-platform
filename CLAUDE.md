@@ -20,7 +20,7 @@ backend/                     Go module
   internal/storage/memory/   reference adapter
   internal/storage/sqlite/   first persistent adapter
   internal/storage/conformance/  shared adapter test suite
-  internal/api/v2/           REST handlers under /v2/tenants/{tenant}/apps/{app}
+  internal/api/v2/           REST handlers under /v2/apps/{app}
 frontend/                    Next.js: /config/... and /run/...
 examples/store/              example app (Product, Warehouse, GoodsReceipt, InventoryBalance)
 docs/                        design + developer docs + ADRs (docs/adr/)
@@ -44,13 +44,13 @@ cd frontend && npm run lint && npx tsc --noEmit && npm test
 1. Saving appends an immutable revision; nothing is overwritten. Writes carry `expectedRevision` (conditional create).
 2. A posted document is read-only. No automatic repost.
 3. Posting atomicity comes from the posting log, NOT from DB transactions. The posting status write is the single commit point.
-4. Register reads exclude movements of postings in `pending`, `failed`, `retiring`.
+4. Register reads exclude movements of postings in `pending`, `failed`, `retiring`. Totals are stored, updated after the commit point, and always rebuildable from movements.
 5. Every recovery step is idempotent. Every post/unpost step has a crash test.
 6. Core depends only on storage interfaces. Adapters may only assume: atomic single-record write, conditional create, delete by key/tag, filtered queries.
 7. Movement scripts run only on the backend, in goja: no I/O, no clock, no randomness, time + memory limits. Never compute movements in the frontend.
 8. App is request-scoped context. No globals (the prototype's `AppName` is banned). No panics for control flow.
 9. No secrets in code. Config via env/files excluded from git.
-10. Every key starts with `(tenant, app)`. Tenants own their apps. Catalog, document and posting ids are UUIDv7.
+10. One installation per tenant: the tenant is a config constant, never in keys, records, `Scope` or URLs. Every key starts with `app` (an experiment; may be dropped if one app per tenant is enough, ADR 0002). Catalog, document and posting ids are UUIDv7.
 11. Documents dated before the app's lock date can't be created, saved, posted or unposted (`period_closed`). The lock date only moves forward.
 12. MVP = single node, simplest logic (ADR 0002). Don't build ADR 0001 (distributed) features unless asked.
 13. Open source only: no paid products or paid tiers (MUI X community editions only).

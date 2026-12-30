@@ -49,7 +49,6 @@ Every change to a document **appends an immutable revision**. Nothing is overwri
 
 ```json
 {
-  "tenant": "acme",
   "app": "store",
   "type": "GoodsReceipt",
   "id": "0193a1f2-7c4e-7b2a-9d0e-5f6a7b8c9d01",
@@ -57,25 +56,25 @@ Every change to a document **appends an immutable revision**. Nothing is overwri
   "revision": 7,
   "event": "saved | posted | post_failed | unposted",
   "state": "unposted | posted",
-  "content": { "date": "2026-11-18T10:00:00Z", "warehouse": {...}, "lines": [...] },
+  "content": { "date": "2026-11-18T10:00:00.000000Z", "warehouse": {...}, "lines": [...] },
   "postingId": "p-91c...",
   "reason": null,
-  "at": "2026-11-18T10:02:13.482Z",
+  "at": "2026-11-18T10:02:13.482615Z",
   "by": "user-id"
 }
 ```
 
 | Field | Meaning |
 |---|---|
-| `tenant`, `app`, `type`, `id` | Which document this is. The `id` is a UUIDv7. A client may supply it on create; if it exists, the request fails with `already_exists`. |
-| `number` | The business number, assigned on first save (see [Document numbers](#document-numbers)) |
+| `app`, `type`, `id` | Which document this is. The `id` is a UUIDv7. A client may supply it on create; if it exists, the request fails with `already_exists`. |
+| `number` | The business number, assigned on first save, and again if the date moves to another year (see [Document numbers](#document-numbers)) |
 | `revision` | A sequence number: 1, 2, 3… |
 | `event` | What created this revision (see below) |
 | `state` | The document state after this event |
-| `content` | The document data: header attributes and table parts. It always has the required `date` attribute (the business date). |
+| `content` | The document data: header attributes and table parts. It always has the required `date` attribute (the business date and time). |
 | `postingId` | The posting this event belongs to (for `posted` and `unposted`) |
 | `reason` | Why posting failed (`post_failed` only) |
-| `at` | The internal timestamp: the server time of the event, UTC, millisecond precision. The backend sets it from an injectable clock; clients can't supply or edit it. |
+| `at` | The internal timestamp: the server time of the event, UTC, microsecond precision. The backend sets it from an injectable clock; clients can't supply or edit it. |
 | `by` | Who wrote the revision. Used for audit. |
 
 ### Events
@@ -106,19 +105,20 @@ Every change to a document **appends an immutable revision**. Nothing is overwri
 
 ## Document numbers
 
-- The business number is separate from the internal id. It is sequential per `(tenant, app, document type, year of the document date)` and formatted `{prefix}-{year}-{seq}`, with seq zero-padded to 6 digits. The prefix comes from the type's metadata.
-- It is assigned on first save and never reused. Documents are never deleted. If the date later moves to another year, the number stays.
+- The business number is separate from the internal id. It is sequential per document type and restarts every year. It is formatted `{prefix}-{year}-{seq}`, with seq zero-padded to 6 digits. The prefix comes from the type's metadata.
+- It is assigned on first save and never reused. Documents are never deleted.
+- If a save moves the date to another year, the document gets the next number of that year. For example, `GR-2026-000123` re-dated to 2027 becomes `GR-2027-000004`. The old number stays in the earlier revisions. Only unposted documents can be saved, so no movements carry the old number.
 - The year is the UTC year of the document's `date`.
-- Allocation is the simplest auto-increment: read the highest number record for `(tenant, app, type, year)`, conditional-create `max + 1`, and retry on conflict (bounded, then an error). Gaps are allowed: a number reserved by a failed write is not reused. Gapless numbering is post-MVP ([ADR 0003](adr/0003-repo-layout-isolation-document-date-metadata-version.md)).
-- Imported documents may keep an external number: a free-form non-empty string, unique within `(tenant, app, type, year)` (`already_exists` otherwise). It is reserved as a number record and doesn't advance the counter.
+- Allocation is the simplest auto-increment: read the highest number record for the type and year, conditional-create `max + 1`, and retry on conflict (bounded, then an error). Gaps are allowed: a number reserved by a failed write is not reused. Gapless numbering is post-MVP ([ADR 0003](adr/0003-repo-layout-isolation-document-date-metadata-version.md)).
+- Imported documents may keep an external number: a free-form non-empty string, unique within its type and year (`already_exists` otherwise). It is reserved as a number record and doesn't advance the counter. It is kept when the date moves to another year, but must be unique there too.
 - Number series per organization, an "assign on post" option and non-calendar fiscal years are not specified yet (post-MVP).
 
 ## Lock date
 
-- There is one lock date per `(tenant, app)`. Documents dated before it cannot change. Corrections are adjusting documents in an open period.
+- There is one lock date per app. Documents dated before it cannot change. Corrections are adjusting documents in an open period.
 - It starts empty (nothing locked). It only moves forward, so closed periods never reopen. Every change is appended to a history as `{ lockDate, at, by }`; the current lock date is the latest entry. Until authentication exists, `by` comes from the `X-User` header, or `"system"`.
 - The day of a document date is compared in UTC.
-- Recommended practice, not enforced: keep it at the start of the current quarter.
+- Recommended practice, not enforced: set it to the start of a year that will certainly never reopen, such as 1 January of the previous year.
 - Catalogs are not period-locked.
 - It is set through `PUT /settings/lock-date`. See [REST API](api-reference.md#settings).
 

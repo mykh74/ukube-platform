@@ -1,6 +1,6 @@
 ---
 name: api-endpoint
-description: Add or change a REST API v2 endpoint under /v2/tenants/{tenant}/apps/{app} with error mapping, httptest tests, frontend client types and docs. Use for any API surface change.
+description: Add or change a REST API v2 endpoint under /v2/apps/{app} with error mapping, httptest tests, frontend client types and docs. Use for any API surface change.
 ---
 
 # API endpoint
