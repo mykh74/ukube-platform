@@ -28,6 +28,9 @@ The form editor builds **form metadata**. There are two kinds of form.
   - a journal (several document types with shared columns),
   - a register (its movements or its balances).
 
+### Metadata versions
+Each definition has a `version`: the server's Unix time in milliseconds at save, strictly increasing per definition. A save carries `expectedVersion`; a mismatch fails with `revision_conflict`. The MVP keeps only the latest version ([ADR 0003](adr/0003-repo-layout-isolation-document-date-metadata-version.md)).
+
 ### Deploy
 Deploy applies metadata changes to storage. For example, it creates register tables in the SQLite adapter. This is the job of the existing `deployer`.
 

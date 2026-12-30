@@ -43,7 +43,7 @@ Each returned object describes one register row:
 | `facts` | Numeric values for the register's facts |
 | `line` | The line number, used as the last ordering key |
 
-Each row may also carry auxiliaries and a per-movement business timestamp; by default the timestamp is the document's date attribute. The exact field names for these are not fixed in the design yet.
+The engine adds the rest. Every movement gets a `timestamp` equal to the document's `date` (date and time), and the document's id, type and number. Scripts can't set or override these. Each row may also carry auxiliaries; the exact field name for them is not fixed in the design yet.
 
 Every row is validated against the register metadata (dimensions, facts, types) before anything is written. A mismatch fails the post with a `validation_error`.
 
@@ -95,6 +95,6 @@ POST /v2/apps/{app}/documents/{type}/{id}/dry-run
 ## Tips
 
 - Keep scripts pure: compute from `doc` and `ctx`, then return rows.
-- Set `line` so that movements in the same document and timestamp keep a stable order.
+- Set `line` so that movements in the same document keep a stable order.
 - Write failure messages that the end user can act on, such as which item and which warehouse. They appear in the history.
 - You don't need to handle reposting. A posted document is read-only, and correcting it means unpost, edit, then post.
